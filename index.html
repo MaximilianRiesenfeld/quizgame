@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Schätzspiel – Multiplayer (Zero‑Install)</title>
+  <style>
+    :root { color-scheme: dark light; }
+    body { font-family: system-ui, Arial, sans-serif; margin: 0; background: #0e1117; color: #e6edf3; }
+    header { padding: 16px 20px; background: #111827; border-bottom: 1px solid #1f2937; }
+    h1 { margin: 0; font-size: 20px; }
+    main { max-width: 980px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+    .card { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 16px; }
+    input, button { padding: 10px 12px; border-radius: 10px; border: 1px solid #374151; background: #0b1220; color: #e6edf3; }
+    input:focus, button:focus { outline: 2px solid #2563eb; outline-offset: 1px; }
+    button { cursor: pointer; background: #1f2937; }
+    button.primary { background: #2563eb; border-color: #2563eb; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .muted { color: #9ca3af; font-size: 14px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .grid2 > .card { min-height: 140px; }
+    .badge { display: inline-block; background: #0b1220; border: 1px solid #374151; border-radius: 999px; padding: 6px 10px; font-size: 13px; }
+    .lobbycode { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 18px; letter-spacing: 2px; }
+    .question { font-size: 20px; margin: 8px 0 0; }
+    .timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 22px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid #1f2937; text-align: left; }
+    tr.me { background: rgba(37,99,235,0.12); }
+    .small { font-size: 12px; color: #9ca3af; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🔢 Schätzspiel – Multiplayer</h1>
+  </header>
+
+  <main>
+    <!-- Onboarding -->
+    <section id="onboarding" class="card">
+      <h2>Los geht’s</h2>
+      <div class="grid2">
+        <div>
+          <h3>Neue Lobby erstellen (Host)</h3>
+          <div class="row">
+            <input id="hostName" placeholder="Dein Name" />
+            <input id="roundSeconds" type="number" min="10" step="5" value="30" title="Rundenlänge in Sekunden" />
+            <button id="btnCreate" class="primary">Lobby erstellen</button>
+          </div>
+          <p class="muted">Du erhältst einen Code & Link zum Teilen.</p>
+        </div>
+        <div>
+          <h3>Lobby beitreten (Spieler)</h3>
+          <div class="row">
+            <input id="playerName" placeholder="Dein Name" />
+            <input id="joinCode" placeholder="Lobby‑Code (z. B. F3K9QZ)" />
+            <button id="btnJoin" class="primary">Beitreten</button>
+          </div>
+          <p class="muted">Wenn du einen Link bekommen hast, ist der Code schon vorausgefüllt.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lobby -->
+    <section id="lobby" class="card" style="display:none">
+      <div class="row" style="justify-content: space-between">
+        <div>
+          <h2>Lobby <span id="lblLobbyId" class="lobbycode"></span></h2>
+          <div class="row">
+            <span class="badge">Status: <span id="lblState">–</span></span>
+            <span class="badge">Runde: <span id="lblRound">0</span></span>
+            <span class="badge">Zeit: <span id="lblTimer" class="timer">–</span></span>
+          </div>
+          <p class="small">Link teilen: <span id="shareLink"></span></p>
+        </div>
+        <div>
+          <button id="btnLeave">Verlassen</button>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h3>Spieler</h3>
+          <div id="playerList"></div>
+        </div>
+        <div class="card">
+          <h3>Rangliste</h3>
+          <table>
+            <thead><tr><th>Spieler</th><th>Punkte</th></tr></thead>
+            <tbody id="scoreBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="hostControls" class="card" style="display:none">
+        <h3>Host‑Steuerung</h3>
+        <div class="row">
+          <button id="btnStart" class="primary">Runde starten</button>
+          <button id="btnReveal">Auflösen & Punkte</button>
+          <button id="btnNext">Nächste Runde</button>
+        </div>
+        <p class="small">Hinweis: In dieser Zero‑Install‑Variante liegt die Auswertung clientseitig beim Host.</p>
+      </div>
+
+      <div id="roundArea" class="card">
+        <h3>Aktuelle Frage</h3>
+        <div id="questionText" class="question">–</div>
+        <p id="unitText" class="muted"></p>
+        <div id="answerArea" class="row" style="margin-top:8px">
+          <input id="answerInput" type="number" placeholder="Deine Schätzung" />
+          <button id="btnSubmit" class="primary">Antwort abschicken</button>
+        </div>
+        <div id="revealArea" class="muted" style="display:none;margin-top:8px"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Firebase + App Script -->
+  <script type="module">
+    // ===== Firebase via CDN (keine Installation) =====
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
+    import { getDatabase, ref, get, set, update, push, onValue, off } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-database.js";
+
+    // >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    // >>>> HIER DEINE FIREBASE-KONFIG EINSETZEN (aus der Konsole) <<<<
+    // >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    const firebaseConfig = {
+      apiKey: "DEIN_API_KEY",
+      authDomain: "DEIN_PROJECT_ID.firebaseapp.com",
+      databaseURL: "https://DEIN_PROJECT_ID-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "DEIN_PROJECT_ID",
+      appId: "DEINE_APP_ID"
+    };
+    // <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+
+    const app = initializeApp(firebaseConfig);
+    const db  = getDatabase(app);
+
+    // ===== Deine Fragen (Konverter-Output hier einfügen) =====
+    const QUESTIONS = [
+      { text: "Wie viele Minuten hat ein Tag?", answer: 1440, unit: "Minuten" }
+      // ⬆️ Ersetze dieses Array komplett durch den Output aus converter.html
+    ];
+
+    // ===== State =====
+    let currentLobbyId = null;
+    let myPlayerId = localStorage.getItem("playerId") || null;
+    let myName = null;
+    let isHost = false;
+    let lobbyUnsub = null;
+    let timerInterval = null;
+
+    // ===== Helpers =====
+    const $ = (id) => document.getElementById(id);
+    const genLobbyId = () => Math.random().toString(36).slice(2, 8).toUpperCase();
+    const now = () => Date.now();
+
+    // Lobby-Code aus URL (z. B. ?lobby=F3K9QZ)
+    const params = new URLSearchParams(location.search);
+    if (params.get("lobby")) $("joinCode").value = params.get("lobby");
+
+    // ===== Scoring: exakt wie in deinem Python (Prozent-Bänder) =====
+    function computePoints(correct, guess) {
+      const corr = Number(correct);
+      const val  = Number(guess);
+      const diff = Math.abs(val - corr);
+
+      if (corr === 0) {
+        // Bei richtiger Antwort = 0 → absolute Bänder (Division durch 0 vermeiden)
+        if (diff === 0) return 1000;
+        if (diff <= 1)  return 800;
+        if (diff <= 5)  return 600;
+        if (diff <= 10) return 400;
+        if (diff <= 50) return 200;
+        return 0;
+      } else {
+        const dev = (diff / Math.abs(corr)) * 100;
+        if (dev <= 1)  return 1000;
+        if (dev <= 5)  return 800;
+        if (dev <= 10) return 600;
+        if (dev <= 20) return 400;
+        if (dev <= 50) return 200;
+        return 0;
+      }
+    }
+
+    // ===== UI Binding =====
+    $("btnCreate").onclick = async () => {
+      const name = $("hostName").value.trim() || "Host";
+      const sec  = parseInt($("roundSeconds").value || "30", 10);
+      await createLobby(name, isFinite(sec) ? Math.max(10, sec) : 30);
+    };
+
+    $("btnJoin").onclick = async () => {
+      const name = $("playerName").value.trim() || "Spieler";
+      const code = ($("joinCode").value || "").toUpperCase().trim();
+      if (!code) return alert("Bitte Lobby‑Code eingeben.");
+      await joinLobby(code, name);
+    };
+
+    $("btnLeave").onclick = leaveLobby;
+    $("btnStart").onclick = () => startRound();
+    $("btnReveal").onclick = () => revealAndScore();
+    $("btnNext").onclick = () => nextRound();
+    $("btnSubmit").onclick = () => submitAnswer();
+
+    $("answerInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnSubmit").click(); });
+    $("joinCode").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnJoin").click(); });
+
+    // ===== Lobby erstellen / beitreten =====
+    async function createLobby(name, roundSeconds=30) {
+      const lobbyId = genLobbyId();
+      const playerRef = push(ref(db, `lobbies/${lobbyId}/players`));
+      myPlayerId = playerRef.key;
+      localStorage.setItem("playerId", myPlayerId);
+      myName = name;
+      isHost = true;
+
+      // Zufällige Reihenfolge für alle Spieler (stabil in der Lobby gespeichert)
+      const order = [...Array(QUESTIONS.length).keys()];
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+
+      const lobby = {
+        hostId: myPlayerId,
+        createdAt: now(),
+        state: "waiting",
+        round: 0,
+        questionIndex: null,
+        questionOrder: order,
+        settings: { roundSeconds },
+        currentQuestion: null,
+        correctValue: null,
+        roundStartTs: null,
+        roundEndTs: null
+      };
+
+      await set(ref(db, `lobbies/${lobbyId}`), lobby);
+      await set(playerRef, { name, score: 0, joinedAt: now() });
+
+      enterLobby(lobbyId);
+    }
+
+    async function joinLobby(lobbyId, name) {
+      const lobbySnap = await get(ref(db, `lobbies/${lobbyId}`));
+      if (!lobbySnap.exists()) return alert("Lobby existiert nicht (Code prüfen).");
+
+      const playerRef = push(ref(db, `lobbies/${lobbyId}/players`));
+      myPlayerId = playerRef.key;
+      localStorage.setItem("playerId", myPlayerId);
+      myName = name;
+      isHost = false;
+
+      await set(playerRef, { name, score: 0, joinedAt: now() });
+      enterLobby(lobbyId);
+    }
+
+    function enterLobby(lobbyId) {
+      currentLobbyId = lobbyId;
+      $("onboarding").style.display = "none";
+      $("lobby").style.display = "block";
+      $("lblLobbyId").textContent = lobbyId;
+      $("shareLink").textContent = `${location.origin}${location.pathname}?lobby=${lobbyId}`;
+      $("hostControls").style.display = isHost ? "block" : "none";
+
+      if (lobbyUnsub) off(ref(db, `lobbies/${lobbyId}`));
+      lobbyUnsub = onValue(ref(db, `lobbies/${lobbyId}`), (snap) => {
+        const lobby = snap.val();
+        if (!lobby) return;
+        renderLobby(lobby);
+      });
+    }
+
+    async function leaveLobby() {
+      if (!currentLobbyId || !myPlayerId) return location.reload();
+      try {
+        await set(ref(db, `lobbies/${currentLobbyId}/players/${myPlayerId}`), null);
+        const lobbySnap = await get(ref(db, `lobbies/${currentLobbyId}`));
+        const lobby = lobbySnap.val();
+        if (lobby?.hostId === myPlayerId) {
+          const playersSnap = await get(ref(db, `lobbies/${currentLobbyId}/players`));
+          if (!playersSnap.exists()) {
+            await set(ref(db, `lobbies/${currentLobbyId}`), null);
+          }
+        }
+      } finally {
+        location.href = location.pathname;
+      }
+    }
+
+    // ===== Rundensteuerung (Host) =====
+    async function startRound() {
+      if (!isHost || !currentLobbyId) return;
+      const lobby = (await get(ref(db, `lobbies/${currentLobbyId}`))).val();
+      const round = (lobby?.round || 0) + 1;
+
+      const idx = lobby?.questionOrder?.[round - 1];
+      if (typeof idx !== "number") return alert("Keine weitere Frage verfügbar.");
+
+      const q = QUESTIONS[idx];
+      if (!q) return alert("Ungültige Frage.");
+
+      const endTs = now() + (await getRoundSeconds()) * 1000;
+
+      await update(ref(db, `lobbies/${currentLobbyId}`), {
+        state: "in_round",
+        round,
+        questionIndex: idx,
+        currentQuestion: { text: q.text, unit: q.unit ?? null, idx },
+        correctValue: null,
+        roundStartTs: now(),
+        roundEndTs: endTs
+      });
+
+      await set(ref(db, `lobbies/${currentLobbyId}/answers`), null);
+    }
+
+    async function revealAndScore() {
+      if (!isHost || !currentLobbyId) return;
+      const lobby = (await get(ref(db, `lobbies/${currentLobbyId}`))).val();
+      const idx = lobby?.questionIndex;
+      const correct = QUESTIONS[idx]?.answer;
+      if (typeof correct === "undefined") return alert("Für diese Frage fehlt die richtige Antwort.");
+
+      const answersSnap = await get(ref(db, `lobbies/${currentLobbyId}/answers`));
+      const answers = answersSnap.val() || {};
+      const playerSnap = await get(ref(db, `lobbies/${currentLobbyId}/players`));
+      const players = playerSnap.val() || {};
+
+      const updates = {};
+      for (const [pid, p] of Object.entries(players)) {
+        const val = answers[pid]?.value;
+        const pts = (typeof val === "number") ? computePoints(correct, val) : 0;
+        const newScore = (p.score || 0) + pts;
+        updates[`lobbies/${currentLobbyId}/players/${pid}/score`] = newScore;
+      }
+
+      await update(ref(db), updates);
+      await update(ref(db, `lobbies/${currentLobbyId}`), { state: "post_round", correctValue: correct });
+    }
+
+    async function nextRound() {
+      if (!isHost || !currentLobbyId) return;
+      await update(ref(db, `lobbies/${currentLobbyId}`), {
+        state: "waiting",
+        currentQuestion: null,
+        correctValue: null,
+        roundStartTs: null,
+        roundEndTs: null
+      });
+      await set(ref(db, `lobbies/${currentLobbyId}/answers`), null);
+    }
+
+    // ===== Antworten (Spieler) =====
+    async function submitAnswer() {
+      if (!currentLobbyId || !myPlayerId) return;
+      const v = $("answerInput").value;
+      if (v === "" || Number.isNaN(Number(v))) return alert("Bitte eine Zahl eingeben.");
+      const lobby = (await get(ref(db, `lobbies/${currentLobbyId}`))).val();
+      if (lobby?.state !== "in_round") return alert("Gerade keine aktive Runde.");
+      await set(ref(db, `lobbies/${currentLobbyId}/answers/${myPlayerId}`), { value: Number(v), ts: now() });
+      $("answerInput").value = "";
+    }
+
+    // ===== Render =====
+    function renderLobby(lobby) {
+      $("lblState").textContent = lobby.state;
+      $("lblRound").textContent = lobby.round ?? 0;
+
+      // Spieler
+      const players = lobby.players ? Object.entries(lobby.players) : [];
+      $("playerList").innerHTML = players.map(([pid, p]) =>
+        `<div class="row"><span class="badge">${escapeHtml(p.name || "Spieler")}</span><span class="small">Punkte: ${p.score ?? 0}</span></div>`
+      ).join("") || "<div class='muted'>Noch keine Spieler</div>";
+
+      // Rangliste
+      const sorted = [...players].sort((a,b)=> (b[1].score||0) - (a[1].score||0));
+      $("scoreBody").innerHTML = sorted.map(([pid, p]) => {
+        const cls = (pid === myPlayerId) ? "me" : "";
+        return `<tr class="${cls}"><td>${escapeHtml(p.name||"Spieler")}</td><td>${p.score ?? 0}</td></tr>`;
+      }).join("");
+
+      // Frage & Anzeige
+      const cq = lobby.currentQuestion;
+      $("questionText").textContent = cq?.text ?? "–";
+      $("unitText").textContent    = cq?.unit ? `Einheit: ${cq.unit}` : "";
+      $("revealArea").style.display = lobby.correctValue != null ? "block" : "none";
+      $("revealArea").textContent   = (lobby.correctValue != null)
+        ? `Richtige Antwort: ${lobby.correctValue}${cq?.unit ? " " + cq.unit : ""}`
+        : "";
+
+      // Eingabe nur in aktiver Runde
+      $("answerArea").style.display = lobby.state === "in_round" ? "flex" : "none";
+
+      // Host Controls nur für Host
+      $("hostControls").style.display = isHost ? "block" : "none";
+
+      // Timer
+      setupTimer(lobby.roundEndTs, lobby.state);
+    }
+
+    function setupTimer(endTs, state) {
+      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+      const el = $("lblTimer");
+      if (!endTs || state !== "in_round") { el.textContent = "–"; return; }
+      const tick = () => {
+        const ms = Math.max(0, endTs - now());
+        const s = Math.ceil(ms / 1000);
+        el.textContent = s + "s";
+        if (ms <= 0) clearInterval(timerInterval);
+      };
+      tick();
+      timerInterval = setInterval(tick, 250);
+    }
+
+    async function getRoundSeconds() {
+      const snap = await get(ref(db, `lobbies/${currentLobbyId}/settings`));
+      return (snap.val()?.roundSeconds) ?? 30;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+  </script>
+</body>
+</html>
