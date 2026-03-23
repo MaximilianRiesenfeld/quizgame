@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Schätzspiel – Multiplayer (All‑in‑One)</title>
+  <title>Schätzspiel – Multiplayer (Zero‑Install, 1‑Datei)</title>
   <style>
     :root { color-scheme: dark light; }
     body { font-family: system-ui, Arial, sans-serif; margin: 0; background: #0e1117; color: #e6edf3; }
-    header { padding: 16px 20px; background: #111827; border-bottom: 1px solid #1f2937; }
-    h1 { margin: 0; font-size: 20px; }
+    header { padding: 12px 16px; background: #111827; border-bottom: 1px solid #1f2937; display:flex; align-items:center; gap:12px; }
+    h1 { margin: 0; font-size: 18px; }
     main { max-width: 980px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
     .card { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 16px; }
-    input, button { padding: 10px 12px; border-radius: 10px; border: 1px solid #374151; background: #0b1220; color: #e6edf3; }
-    input:focus, button:focus { outline: 2px solid #2563eb; outline-offset: 1px; }
+    input, button, textarea { padding: 10px 12px; border-radius: 10px; border: 1px solid #374151; background: #0b1220; color: #e6edf3; }
+    textarea { width:100%; min-height:220px; }
+    input:focus, button:focus, textarea:focus { outline: 2px solid #2563eb; outline-offset: 1px; }
     button { cursor: pointer; background: #1f2937; }
     button.primary { background: #2563eb; border-color: #2563eb; }
     button:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -28,11 +29,17 @@
     th, td { padding: 8px; border-bottom: 1px solid #1f2937; text-align: left; }
     tr.me { background: rgba(37,99,235,0.12); }
     .small { font-size: 12px; color: #9ca3af; }
+    .spacer { flex:1 }
+    /* Modal */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display:none; align-items: center; justify-content: center; z-index:9999;}
+    .modal { width: min(920px, 96vw); background: #0f172a; border:1px solid #334155; border-radius:12px; padding:16px; }
   </style>
 </head>
 <body>
   <header>
-    <h1>🔢 Schätzspiel – Multiplayer (All‑in‑One)</h1>
+    <h1>🔢 Schätzspiel – Multiplayer</h1>
+    <span class="spacer"></span>
+    <button id="btnImport" title="Deine Python-Fragenliste einfügen">Fragen importieren</button>
   </header>
 
   <main>
@@ -56,9 +63,10 @@
             <input id="joinCode" placeholder="Lobby‑Code (z. B. F3K9QZ)" />
             <button id="btnJoin" class="primary">Beitreten</button>
           </div>
-          <p class="muted">Wenn du einen Link bekommst, ist der Code schon vorausgefüllt.</p>
+          <p class="muted">Wenn du einen Link bekommen hast, ist der Code schon vorausgefüllt.</p>
         </div>
       </div>
+      <p class="small">Hinweis: Nutze oben „Fragen importieren“, um **deine Python-Liste** einzufügen (kein extra Converter nötig). Wird lokal gespeichert.</p>
     </section>
 
     <!-- Lobby -->
@@ -115,6 +123,22 @@
     </section>
   </main>
 
+  <!-- Modal: Fragen importieren -->
+  <div id="modalBackdrop" class="modal-backdrop">
+    <div class="modal">
+      <h2>Fragen importieren (Python → QUESTIONS)</h2>
+      <p class="muted">Füge unten deine Python-Liste ein (z. B. <code>fragen = [ {"frage": "...", "antwort": 123, "einheit": "x"}, ... ]</code>).</p>
+      <textarea id="txtPython"></textarea>
+      <div class="row" style="margin-top:8px">
+        <label class="row" style="gap:6px"><input type="checkbox" id="dedup" checked> Duplikate (gleicher Fragetext) entfernen</label>
+        <span class="spacer"></span>
+        <button id="btnCancel">Abbrechen</button>
+        <button id="btnApply" class="primary">Übernehmen</button>
+      </div>
+      <p class="small">Tipp: Der Parser entfernt Python‑Kommentare (<code># ...</code>) und trailing Kommas automatisch.</p>
+    </div>
+  </div>
+
   <!-- Firebase + App Script -->
   <script type="module">
     // ===== Firebase via CDN (keine Installation) =====
@@ -143,116 +167,16 @@ const firebaseConfig = {
   measurementId: "G-LTGZ89KV4V"
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
     // <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
 
     const app = initializeApp(firebaseConfig);
     const db  = getDatabase(app);
 
-    // ===== Deine 100 Fragen (aus deiner Python-Liste – erste 100, 1:1) =====
-    const QUESTIONS = [
-      { text: "Wie viele Knochen hat ein erwachsener Mensch?", answer: 206, unit: "Knochen" },
-      { text: "Wie viele Muskeln hat der menschliche Körper ungefähr?", answer: 639, unit: "Muskeln" },
-      { text: "Wie viele Elemente gibt es im Periodensystem der Elemente?", answer: 118, unit: "Elemente" },
-      { text: "Wie viele Länder gibt es auf der Welt?", answer: 195, unit: "Länder" },
-      { text: "Wie viele Wirbel hat die menschliche Wirbelsäule?", answer: 33, unit: "Wirbel" },
-      { text: "Wie viele Rippen hat ein Mensch normalerweise?", answer: 24, unit: "Rippen" },
-      { text: "Wie viele Zähne hat ein erwachsener Mensch?", answer: 32, unit: "Zähne" },
-      { text: "Wie viele Chromosomen hat ein menschlicher Körper?", answer: 46, unit: "Chromosomen" },
-      { text: "Wie viele Knochen hat ein menschliches Baby bei der Geburt?", answer: 300, unit: "Knochen" },
-      { text: "Wie viele Tage hat ein Schaltjahr?", answer: 366, unit: "Tage" },
-      { text: "Wie viele Knochen sind im menschlichen Schädel?", answer: 22, unit: "Knochen" },
-      { text: "Wie viele Knochen hat die menschliche Hand?", answer: 27, unit: "Knochen" },
-      { text: "Wie viele Knochen hat der menschliche Fuß?", answer: 26, unit: "Knochen" },
-      { text: "Wie viele Sehnen hat der menschliche Körper ungefähr?", answer: 400, unit: "Sehnen" },
-      { text: "Wie viele Nerven hat der menschliche Körper ungefähr?", answer: 700, unit: "Nerven" },
-      { text: "Wie viele Blutgefäße hat der menschliche Körper ungefähr?", answer: 100, unit: "Blutgefäße" },
-      { text: "Wie viele Inseln hat Indonesien?", answer: 170, unit: "Inseln" },
-      { text: "Wie viele Bundesstaaten hat die USA?", answer: 50, unit: "Bundesstaaten" },
-      { text: "Wie viele Kontinente gibt es auf der Erde?", answer: 7, unit: "Kontinente" },
-      { text: "Wie viele Ozeane gibt es auf der Erde?", answer: 5, unit: "Ozeane" },
-      { text: "Wie viele Planeten gibt es im Sonnensystem?", answer: 8, unit: "Planeten" },
-      { text: "Wie viele Monde hat der Jupiter?", answer: 79, unit: "Monde" },
-      { text: "Wie viele Knochen hat ein Vogel?", answer: 200, unit: "Knochen" },
-      { text: "Wie viele Arten von Fischen gibt es im Meer?", answer: 250, unit: "Arten" },
-      { text: "Wie viele Buchstaben hat das Alphabet?", answer: 26, unit: "Buchstaben" },
-      { text: "Wie viele Stunden hat eine Woche?", answer: 168, unit: "Stunden" },
+    // ===== Fragen-State (persistiert in localStorage pro Browser) =====
+    let QUESTIONS = loadQuestions() || [
+      // Fallback, falls du noch nichts importiert hast:
       { text: "Wie viele Minuten hat ein Tag?", answer: 1440, unit: "Minuten" },
-      { text: "Wie viele Sekunden hat eine Stunde?", answer: 3600, unit: "Sekunden" },
-      { text: "Wie viele Tage hat ein Monat durchschnittlich?", answer: 30, unit: "Tage" },
-      { text: "Wie viele Wochen hat ein Jahr?", answer: 52, unit: "Wochen" },
-      { text: "Wie viele Monate hat ein Jahr?", answer: 12, unit: "Monate" },
-      { text: "Wie viele Knochen hat ein Hai?", answer: 200, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Hai?", answer: 300, unit: "Zähne" },
-      { text: "Wie viele Länder sind in Europa?", answer: 44, unit: "Länder" },
-      { text: "Wie viele Länder sind in Afrika?", answer: 54, unit: "Länder" },
-      { text: "Wie viele Länder sind in Asien?", answer: 48, unit: "Länder" },
-      { text: "Wie viele Länder sind in Südamerika?", answer: 12, unit: "Länder" },
-      { text: "Wie viele Länder sind in Nordamerika?", answer: 23, unit: "Länder" },
-      { text: "Wie viele Inseln hat die Philippinen?", answer: 7100, unit: "Inseln" },
-      { text: "Wie viele Inseln hat Japan?", answer: 6852, unit: "Inseln" },
-      { text: "Wie viele Vulkane gibt es auf der Erde?", answer: 1500, unit: "Vulkane" },
-      { text: "Wie viele Wüsten gibt es auf der Erde?", answer: 25, unit: "Wüsten" },
-      { text: "Wie viele Flüsse gibt es auf der Erde?", answer: 200, unit: "Flüsse" },
-      { text: "Wie viele Seen gibt es auf der Erde?", answer: 300, unit: "Seen" },
-      { text: "Wie viele Gebirge gibt es auf der Erde?", answer: 100, unit: "Gebirge" },
-      { text: "Wie viele Knochen hat ein Frosch?", answer: 150, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Elefant?", answer: 26, unit: "Zähne" },
-      { text: "Wie viele Beine hat eine Spinne?", answer: 8, unit: "Beine" },
-      { text: "Wie viele Augen hat eine Fliege?", answer: 2, unit: "Augen" },
-      { text: "Wie viele Facetten hat ein Fliegenauge?", answer: 4000, unit: "Facetten" },
-      { text: "Wie viele Knochen hat ein Delphin?", answer: 200, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Krokodil?", answer: 80, unit: "Zähne" },
-      { text: "Wie viele Länder grenzen an das Mittelmeer?", answer: 21, unit: "Länder" },
-      { text: "Wie viele Staaten hat Australien?", answer: 6, unit: "Staaten" },
-      { text: "Wie viele Provinzen hat Kanada?", answer: 10, unit: "Provinzen" },
-      { text: "Wie viele Kantone hat die Schweiz?", answer: 26, unit: "Kantone" },
-      { text: "Wie viele Regionen hat Italien?", answer: 20, unit: "Regionen" },
-      { text: "Wie viele Departements hat Frankreich?", answer: 101, unit: "Departements" },
-      { text: "Wie viele Bundesländer hat Österreich?", answer: 9, unit: "Bundesländer" },
-      { text: "Wie viele Provinzen hat Spanien?", answer: 50, unit: "Provinzen" },
-      { text: "Wie viele Länder sind in der EU?", answer: 27, unit: "Länder" },
-      { text: "Wie viele Knochen hat ein Pferd?", answer: 205, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Hund?", answer: 42, unit: "Zähne" },
-      { text: "Wie viele Beine hat ein Tausendfüßler?", answer: 30, unit: "Beine" },
-      { text: "Wie viele Augen hat ein Chamäleon?", answer: 2, unit: "Augen" },
-      { text: "Wie viele Knochen hat ein Affe?", answer: 206, unit: "Knochen" },
-      { text: "Wie viele Inseln hat Griechenland?", answer: 6000, unit: "Inseln" },
-      { text: "Wie viele Vulkane gibt es in Indonesien?", answer: 127, unit: "Vulkane" },
-      { text: "Wie viele Knochen hat ein Vogel?", answer: 200, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Hai?", answer: 300, unit: "Zähne" },
-      { text: "Wie viele Länder sind in Südostasien?", answer: 11, unit: "Länder" },
-      { text: "Wie viele Länder sind in Lateinamerika?", answer: 33, unit: "Länder" },
-      { text: "Wie viele Knochen hat ein Fisch?", answer: 150, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Löwe?", answer: 30, unit: "Zähne" },
-      { text: "Wie viele Beine hat ein Insekt?", answer: 6, unit: "Beine" },
-      { text: "Wie viele Augen hat ein Insekt?", answer: 2, unit: "Augen" },
-      { text: "Wie viele Knochen hat ein Reptil?", answer: 200, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Krokodil?", answer: 80, unit: "Zähne" },
-      { text: "Wie viele Länder grenzen an den Atlantischen Ozean?", answer: 50, unit: "Länder" },
-      { text: "Wie viele Staaten hat Mexiko?", answer: 32, unit: "Staaten" },
-      { text: "Wie viele Provinzen hat China?", answer: 34, unit: "Provinzen" },
-      { text: "Wie viele Kantone hat die Schweiz?", answer: 26, unit: "Kantone" },
-      { text: "Wie viele Regionen hat Russland?", answer: 85, unit: "Regionen" },
-      { text: "Wie viele Departements hat Frankreich?", answer: 101, unit: "Departements" },
-      { text: "Wie viele Bundesländer hat Deutschland?", answer: 16, unit: "Bundesländer" },
-      { text: "Wie viele Provinzen hat die Niederlande?", answer: 12, unit: "Provinzen" },
-      { text: "Wie viele Länder sind in der NATO?", answer: 30, unit: "Länder" },
-      { text: "Wie viele Knochen hat ein Katze?", answer: 230, unit: "Knochen" },
-      { text: "Wie viele Zähne hat eine Katze?", answer: 30, unit: "Zähne" },
-      { text: "Wie viele Beine hat ein Hund?", answer: 4, unit: "Beine" },
-      { text: "Wie viele Augen hat ein Hund?", answer: 2, unit: "Augen" },
-      { text: "Wie viele Knochen hat ein Vogel?", answer: 200, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Vogel?", answer: 0, unit: "Zähne" },
-      { text: "Wie viele Inseln hat Indonesien?", answer: 170, unit: "Inseln" },
-      { text: "Wie viele Vulkane gibt es in Japan?", answer: 108, unit: "Vulkane" },
-      { text: "Wie viele Knochen hat ein Frosch?", answer: 150, unit: "Knochen" },
-      { text: "Wie viele Zähne hat ein Frosch?", answer: 0, unit: "Zähne" },
-      { text: "Wie viele Länder sind in der UNO?", answer: 193, unit: "Länder" },
-      { text: "Wie viele Knochen hat ein Mensch im Arm?", answer: 30, unit: "Knochen" },
-      { text: "Wie viele Knochen hat ein Mensch im Bein?", answer: 30, unit: "Knochen" }
+      { text: "Wie viele Knochen hat ein erwachsener Mensch?", answer: 206, unit: "Knochen" }
     ];
 
     // ===== State =====
@@ -277,8 +201,8 @@ const analytics = getAnalytics(app);
       const corr = Number(correct);
       const val  = Number(guess);
       const diff = Math.abs(val - corr);
-      if (!Number.isFinite(corr) || !Number.isFinite(val)) return 0;
 
+      if (!Number.isFinite(corr)) return 0;
       if (corr === 0) {
         // Bei richtiger Antwort = 0 → absolute Bänder (Division durch 0 vermeiden)
         if (diff === 0) return 1000;
@@ -321,8 +245,28 @@ const analytics = getAnalytics(app);
     $("answerInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnSubmit").click(); });
     $("joinCode").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnJoin").click(); });
 
+    // Modal: Fragen importieren
+    const backdrop = $("modalBackdrop");
+    $("btnImport").onclick = () => { backdrop.style.display = "flex"; $("txtPython").value = ""; };
+    $("btnCancel").onclick = () => { backdrop.style.display = "none"; };
+    $("btnApply").onclick = () => {
+      try {
+        const src = $("txtPython").value || "";
+        const arr = convertPythonListToQuestions(src, $("dedup").checked);
+        if (!arr.length) return alert("Konnte keine gültigen Fragen finden.");
+        QUESTIONS = arr;
+        saveQuestions(QUESTIONS);
+        backdrop.style.display = "none";
+        alert(`Import erfolgreich: ${arr.length} Fragen gespeichert.`);
+      } catch (e) {
+        console.error(e);
+        alert("Import fehlgeschlagen. Prüfe bitte die Liste (Anführungszeichen, Klammern, …).");
+      }
+    };
+
     // ===== Lobby erstellen / beitreten =====
     async function createLobby(name, roundSeconds=30) {
+      if (!QUESTIONS?.length) return alert("Bitte zuerst Fragen importieren (oben auf 'Fragen importieren').");
       const lobbyId = genLobbyId();
       const playerRef = push(ref(db, `lobbies/${lobbyId}/players`));
       myPlayerId = playerRef.key;
@@ -330,7 +274,7 @@ const analytics = getAnalytics(app);
       myName = name;
       isHost = true;
 
-      // Feste, zufällige Reihenfolge für alle Spieler
+      // Zufällige Reihenfolge für alle Spieler (stabil in der Lobby gespeichert)
       const order = [...Array(QUESTIONS.length).keys()];
       for (let i = order.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -536,6 +480,45 @@ const analytics = getAnalytics(app);
 
     function escapeHtml(s) {
       return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // ===== Fragen-Parser (eingebauter "Converter") =====
+    function convertPythonListToQuestions(src, dedup=true) {
+      if (!src) return [];
+      // Nur Arrayteil extrahieren
+      let s = src.replace(/^[\s\S]*?\[/, '[').replace(/\][\s\S]*$/, ']');
+      // Python-Kommentare entfernen
+      s = s.replace(/#.*$/gm, '');
+      // Keys mappen
+      s = s.replace(/"frage"\s*:/g, '"text":')
+           .replace(/"antwort"\s*:/g, '"answer":')
+           .replace(/"einheit"\s*:/g, '"unit":');
+      // Trailing-Kommas entfernen
+      s = s.replace(/,\s*}/g, '}').replace(/,\s*]/g, ']');
+
+      const arr = JSON.parse(s);
+      let out = arr.filter(o => o && typeof o.text === 'string' && typeof o.answer !== 'undefined');
+      if (dedup) {
+        const seen = new Set(), clean = [];
+        for (const q of out) {
+          const key = String(q.text || '').trim();
+          if (!seen.has(key)) { clean.push(q); seen.add(key); }
+        }
+        out = clean;
+      }
+      out = out.map(q => ({
+        text: String(q.text).trim(),
+        answer: Number(q.answer),
+        ...(q.unit ? { unit: String(q.unit).trim() } : {})
+      }));
+      return out;
+    }
+    function saveQuestions(qs) {
+      localStorage.setItem("QUESTIONS_JSON", JSON.stringify(qs || []));
+    }
+    function loadQuestions() {
+      try { return JSON.parse(localStorage.getItem("QUESTIONS_JSON") || "[]"); }
+      catch { return []; }
     }
   </script>
 </body>
